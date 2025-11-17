@@ -1,0 +1,92 @@
+CREATE DATABASE PEDIDOS_CLIENTE;
+USE PEDIDOS_CLIENTE;
+
+CREATE TABLE CLIENTES (
+  id_cliente INT AUTO_INCREMENT PRIMARY KEY,
+  nombre VARCHAR(45),
+  APaterno VARCHAR(45),
+  AMaterno VARCHAR(45),
+  puntosTotales INT DEFAULT 0
+);
+
+CREATE TABLE PRODUCTOS (
+  id_producto INT AUTO_INCREMENT PRIMARY KEY,
+  nombreP VARCHAR(45),
+  costo FLOAT,
+  existencias INT
+);
+
+CREATE TABLE PEDIDOS (
+  id_pedido INT AUTO_INCREMENT PRIMARY KEY,
+  id_cliente INT NOT NULL,
+  id_producto INT NOT NULL,
+  unidades INT NOT NULL,
+  costoTotal FLOAT,
+  puntosGanados INT,
+  FOREIGN KEY (id_cliente) REFERENCES CLIENTES(id_cliente),
+  FOREIGN KEY (id_producto) REFERENCES PRODUCTOS(id_producto)
+);
+
+INSERT INTO CLIENTES (nombre, APaterno, AMaterno) VALUES
+('Brandon Emmanuel', 'Landa', 'Castrejon'),
+('Jaime Daniel', 'Hernandez', 'Mendoza'),
+('Jose Eduardo', 'Bravo', 'Sanchez');
+
+-- ====== Datos de ejemplo: PRODUCTOS ======
+INSERT INTO PRODUCTOS (nombreP, costo, existencias) VALUES
+('Samsung S22+', 14000f,2),
+('Samsung S23fe', 12000f,5),
+('Iphone 13', 10000f,1),
+('Poco X6', 6500f,2),
+('Samsung A52', 5500f,9);
+
+-- ====== TRIGGER 1: Antes de insertar un PEDIDO -> validar stock y calcular costoTotal ======
+DELIMITER $$
+CREATE TRIGGER trg_pedido_before_insert
+BEFORE INSERT ON PEDIDOS
+FOR EACH ROW
+BEGIN
+  DECLARE stock_actual INT;
+  SELECT existencias INTO stock_actual FROM PRODUCTOS WHERE id_producto = NEW.id_producto;
+  IF stock_actual IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Producto no existe.';
+  END IF;
+  IF stock_actual < NEW.unidades THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'No hay existencias suficientes para el pedido.';
+  END IF;
+  -- Calcular costoTotal (unidades * costo del producto)
+  SET NEW.costoTotal = NEW.unidades * (SELECT costo FROM PRODUCTOS WHERE id_producto = NEW.id_producto);
+END$$
+DELIMITER ;
+
+-- ====== TRIGGER 2: Después de insertar un PEDIDO -> descontar existencias ======
+DELIMITER $$
+CREATE TRIGGER trg_pedido_after_insert_decrement_stock
+AFTER INSERT ON PEDIDOS
+FOR EACH ROW
+BEGIN
+  UPDATE PRODUCTOS
+  SET existencias = existencias - NEW.unidades
+  WHERE id_producto = NEW.id_producto;
+END$$
+DELIMITER ;
+
+-- ====== TRIGGER 3: Después de insertar un PEDIDO -> asignar puntos según costoTotal ======
+DELIMITER $$
+CREATE TRIGGER trg_pedido_after_insert_add_points
+AFTER INSERT ON PEDIDOS
+FOR EACH ROW
+BEGIN
+  DECLARE puntos INT DEFAULT 0;
+  IF NEW.costoTotal > 1500 THEN
+    SET puntos = 15;
+  ELSEIF NEW.costoTotal BETWEEN 800 AND 1500 THEN
+    SET puntos = 10;
+  ELSE
+    SET puntos = 5;
+  END IF;
+  UPDATE CLIENTES
+  SET puntosTotales = puntosTotales + puntos
+  WHERE id_cliente = NEW.id_cliente;
+END$$
+DELIMITER ;
